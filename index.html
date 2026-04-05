@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sofia Apartment — Finishing Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+  *{font-family:'Inter',sans-serif;box-sizing:border-box}
+  body{background:#f8f9fa;margin:0}
+  .gradient-header{background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)}
+  .card{background:white;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08)}
+  .priority-high{border-left:4px solid #e74c3c}
+  .priority-medium{border-left:4px solid #f39c12}
+  .priority-low{border-left:4px solid #27ae60}
+  .tab-active{border-bottom:3px solid #e2b04a;color:white;font-weight:600}
+  .tab-inactive{border-bottom:3px solid transparent;color:#94a3b8}
+  .tab-inactive:hover{color:#cbd5e1}
+  .checkbox-done{text-decoration:line-through;color:#9ca3af}
+  .progress-bar{background:rgba(255,255,255,0.15);border-radius:999px;overflow:hidden;height:8px}
+  .progress-fill{background:linear-gradient(90deg,#e2b04a,#f0c060);height:100%;border-radius:999px;transition:width 0.5s ease}
+  .budget-row:nth-child(even){background:#f9fafb}
+  .store-card{transition:transform 0.2s}
+  .store-card:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,0.1)}
+  .note-input{border:1px solid #e5e7eb;border-radius:8px;padding:5px 8px;font-size:12px;width:100%}
+  .note-input:focus{outline:none;border-color:#0f3460}
+  .password-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)}
+  .tier-btn{border:2px solid #e5e7eb;border-radius:8px;padding:8px 10px;cursor:pointer;text-align:center;transition:all 0.2s;background:white;flex:1;min-width:0}
+  .tier-btn:hover{border-color:#94a3b8}
+  .tier-btn.selected-budget{border-color:#3b82f6;background:#eff6ff}
+  .tier-btn.selected-mid{border-color:#16a34a;background:#f0fdf4}
+  .tier-btn.selected-premium{border-color:#d97706;background:#fffbeb}
+  .tier-label{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px}
+  .tier-price{font-size:14px;font-weight:700;margin-top:2px}
+  .floor-plan-room{stroke:#1a1a2e;stroke-width:2;fill:none;cursor:pointer;transition:fill 0.2s}
+  .floor-plan-room:hover{fill:rgba(226,176,74,0.15)}
+  .floor-plan-room.active{fill:rgba(226,176,74,0.25)}
+  @media(max-width:768px){
+    .tab-text{font-size:11px}
+    .grid-responsive{grid-template-columns:1fr!important}
+    .stat-cards{flex-direction:column}
+    .tier-btn{padding:6px 4px}
+    .tier-price{font-size:12px}
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useMemo,useCallback}=React;
+
+// ─── ROOM DATA (from floor plan — using larger bathroom from a.pdf / user brief) ──
+const ROOMS=[
+  {name:"Bathroom",area:4.46,dims:"1.8 \u00D7 2.48 m",notes:"Confirmed final layout (wall moved from earlier 3.0m\u00B2 version)"},
+  {name:"Entrance / Hallway",area:3.0,dims:"~1.7 \u00D7 1.8 m",notes:"Central corridor"},
+  {name:"Living / Dining / Kitchen",area:23.9,dims:"~6.7 \u00D7 3.9 m",notes:"Open-plan, right side of apartment"},
+  {name:"Bedroom",area:12.4,dims:"~3.6 \u00D7 2.8 m",notes:"Bottom-left, behind hallway"},
+  {name:"Terrace",area:4.3,dims:"~3.4 \u00D7 1.4 m",notes:"Off living room"},
+];
+
+// ─── ITEMS WITH 3-TIER PRICING (Sofia 2026, EUR) ────────────────────────────
+// Bathroom: 4.46m² floor (1.8×2.48m). Walls: perimeter 8.56m × 2.7m = 23.1m² - 1.5m² door = 21.6m² net
+// +10% waste: floor ~4.9m², walls ~23.8m², total tiles ~28.7m²
+// LVT areas: Living 23.9 + Bedroom 12.4 + Hallway 3.0 = 39.3m² net → ~43.2m² with 10% waste
+const INITIAL_ITEMS=[
+  // BATHROOM
+  {id:1,category:"Bathroom",item:"Bathroom wall tiles",priority:"high",budget:190,mid:535,premium:1190,
+    specs:"Order: ~23.8 m\u00B2 (21.6 m\u00B2 net + 10% waste). Walls: 8.56m perimeter \u00D7 2.7m height \u2212 1.5m\u00B2 door opening.",
+    budgetDesc:"\u20AC8/m\u00B2 \u2014 Bulgarian or Turkish ceramic (e.g. Keros, Bien)",
+    midDesc:"\u20AC22/m\u00B2 \u2014 Spanish/Polish porcelain (Cersanit, Pamesa, Cifre)",
+    premiumDesc:"\u20AC50/m\u00B2 \u2014 Italian (Marazzi, Atlas Concorde, La Fenice)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:2,category:"Bathroom",item:"Bathroom floor tiles",priority:"high",budget:40,mid:110,premium:245,
+    specs:"Order: ~4.9 m\u00B2 (4.46 m\u00B2 net + 10% waste). Non-slip rating R10+ recommended for wet area.",
+    budgetDesc:"\u20AC8/m\u00B2 \u2014 basic ceramic",
+    midDesc:"\u20AC22/m\u00B2 \u2014 porcelain, slip-resistant",
+    premiumDesc:"\u20AC50/m\u00B2 \u2014 Italian porcelain/stone-look",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:3,category:"Bathroom",item:"Tile adhesive + grout + silicone",priority:"high",budget:90,mid:145,premium:200,
+    specs:"For ~28.7 m\u00B2 total tile area. Need: ~6\u20137 bags adhesive (25kg), ~4 kg grout, 2\u20133 tubes silicone.",
+    budgetDesc:"\u20AC3/m\u00B2 \u2014 local brand adhesive, basic grout",
+    midDesc:"\u20AC5/m\u00B2 \u2014 Ceresit/Weber flex adhesive, Mapei grout",
+    premiumDesc:"\u20AC7/m\u00B2 \u2014 Mapei Keraflex, epoxy grout (stain-proof)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:4,category:"Bathroom",item:"Waterproofing membrane",priority:"high",budget:35,mid:65,premium:120,
+    specs:"Cover entire floor (4.46 m\u00B2) + walls behind shower to min 1.8m high (~3\u20134 m\u00B2). Total ~8\u201310 m\u00B2.",
+    budgetDesc:"Liquid membrane, local brand",
+    midDesc:"Ceresit CL 51 / Weber.tec 822 liquid membrane",
+    premiumDesc:"Schluter DITRA mat + Kerdi band at joints",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:5,category:"Bathroom",item:"Toilet + cistern + all fittings",priority:"high",budget:120,mid:260,premium:520,
+    specs:"1\u00D7 toilet. Includes: pan, cistern/frame, seat, flush mechanism, supply hose, wax ring/seal, fixings.",
+    budgetDesc:"Cersanit \u2014 close-coupled, basic",
+    midDesc:"Roca / Ideal Standard \u2014 wall-hung + concealed frame",
+    premiumDesc:"Villeroy & Boch / Duravit \u2014 rimless, soft-close",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:6,category:"Bathroom",item:"Sink + vanity unit",priority:"high",budget:110,mid:300,premium:620,
+    specs:"1\u00D7 basin + storage. Max ~60cm wide recommended for 1.8m-wide bathroom.",
+    budgetDesc:"Basic pedestal sink, no storage",
+    midDesc:"60cm vanity + basin + soft-close cupboard (Roca/SIKO)",
+    premiumDesc:"Designer wall-hung vanity + countertop basin (Duravit)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:7,category:"Bathroom",item:"Shower set (tray/walk-in + screen + mixer + head)",priority:"high",budget:200,mid:450,premium:950,
+    specs:"1\u00D7 shower. Recommended: walk-in or 80\u00D780cm tray for compact 4.46 m\u00B2 bathroom.",
+    budgetDesc:"80\u00D780 acrylic tray + basic screen + mixer",
+    midDesc:"Walk-in tray + 8mm glass screen + thermostatic mixer + rain head",
+    premiumDesc:"Flush walk-in + frameless glass + Hansgrohe/Grohe thermostatic system",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:8,category:"Bathroom",item:"Floor / shower drain",priority:"high",budget:15,mid:45,premium:100,
+    specs:"1\u00D7 drain. Size depends on shower type (point drain vs linear channel).",
+    budgetDesc:"Standard 10cm point drain",
+    midDesc:"Stainless steel point drain, removable grate",
+    premiumDesc:"60cm linear channel drain (e.g. ACO, Geberit)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:9,category:"Bathroom",item:"Exhaust fan",priority:"medium",budget:20,mid:50,premium:120,
+    specs:"1\u00D7 fan. Duct size: typically 100mm or 120mm. Check builder for duct route.",
+    budgetDesc:"Basic pull-cord 100mm",
+    midDesc:"Timer + overrun, Vents/Blauberg 100mm",
+    premiumDesc:"Humidity sensor + timer + low-noise (Maico, Helios)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:10,category:"Bathroom",item:"Towel radiator / heated rail",priority:"medium",budget:55,mid:130,premium:280,
+    specs:"1\u00D7 unit. Typical size: 500mm wide \u00D7 800\u20131200mm tall. Connects to central heating or electric.",
+    budgetDesc:"Chrome ladder, basic",
+    midDesc:"Designer flat-panel, chrome or white (Korado/Vogel&Noot)",
+    premiumDesc:"Dual-fuel or electric, designer finish (Zehnder)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:11,category:"Bathroom",item:"Bathroom mirror / cabinet",priority:"medium",budget:25,mid:80,premium:210,
+    specs:"1\u00D7 mirror. Width to match vanity (~60cm). Height ~70\u201380cm.",
+    budgetDesc:"Plain frameless mirror, glue-mounted",
+    midDesc:"Mirror cabinet with shelves + integrated light",
+    premiumDesc:"LED backlit + demister pad + shaver socket",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+
+  // FLOORING (39.3m\u00B2 net \u2192 ~43.2m\u00B2 with 10% waste)
+  {id:12,category:"Flooring",item:"LVT flooring \u2014 all living areas",priority:"high",budget:560,mid:1080,premium:1945,
+    specs:"Order: ~43.2 m\u00B2 (39.3 m\u00B2 net + 10% waste). Living 23.9 + Bedroom 12.4 + Hallway 3.0 m\u00B2. Thickness: 4\u20136mm SPC/LVT.",
+    budgetDesc:"\u20AC13/m\u00B2 \u2014 basic click LVT (e.g. local/Chinese brand SPC)",
+    midDesc:"\u20AC25/m\u00B2 \u2014 quality LVT, wood-look, 5mm+ (Arbiton, FINfloor, Quick-Step Livyn)",
+    premiumDesc:"\u20AC45/m\u00B2 \u2014 premium brand (Amtico, Karndean, Quick-Step Pulse Pro)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:13,category:"Flooring",item:"LVT underlay",priority:"high",budget:55,mid:130,premium:215,
+    specs:"Order: ~43.2 m\u00B2. Some click-LVT has integrated underlay \u2014 check before buying separately.",
+    budgetDesc:"\u20AC1.3/m\u00B2 \u2014 basic PE foam",
+    midDesc:"\u20AC3/m\u00B2 \u2014 XPS underlay with moisture barrier",
+    premiumDesc:"\u20AC5/m\u00B2 \u2014 premium acoustic underlay (e.g. Arbiton Multiprotec)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:14,category:"Flooring",item:"Transition strips / door bars",priority:"medium",budget:20,mid:45,premium:85,
+    specs:"~4\u20135 strips needed: bathroom\u2192hallway, hallway\u2192living, hallway\u2192bedroom, + any room junctions. ~1m each.",
+    budgetDesc:"PVC T-bar strips",
+    midDesc:"Aluminium T-profile, colour-matched",
+    premiumDesc:"Solid brass / brushed steel profile",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:15,category:"Flooring",item:"Skirting boards",priority:"medium",budget:50,mid:105,premium:215,
+    specs:"~35 linear metres. Living ~20m + Bedroom ~10m + Hallway ~5m perimeter (minus door openings).",
+    budgetDesc:"\u20AC1.4/m \u2014 PVC skirting",
+    midDesc:"\u20AC3/m \u2014 MDF, 80mm, white primed",
+    premiumDesc:"\u20AC6/m \u2014 solid oak / walnut, profiled",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+
+  // KITCHEN (open-plan zone within 23.9m\u00B2 living area)
+  {id:16,category:"Kitchen",item:"Kitchen cabinets (base + wall units)",priority:"high",budget:800,mid:1800,premium:3500,
+    specs:"Estimate ~2.5\u20133m linear run of base + wall units. Includes: carcasses, doors, hinges, handles, shelf interiors.",
+    budgetDesc:"Flat-pack (Videnov / IKEA-style), laminate doors",
+    midDesc:"Local joinery (TM Kitchens / Mebelni Tehnologii), soft-close, painted MDF",
+    premiumDesc:"Custom design + build, premium finishes, integrated handles",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:17,category:"Kitchen",item:"Countertop",priority:"high",budget:150,mid:450,premium:950,
+    specs:"~2.5\u20133m length \u00D7 60cm depth. Includes cut-outs for sink and hob.",
+    budgetDesc:"Laminate / melamine, 28mm",
+    midDesc:"Quartz composite (Technistone, Compac) 20mm",
+    premiumDesc:"Natural granite or Silestone, 20\u201330mm",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:18,category:"Kitchen",item:"Kitchen sink + mixer tap",priority:"high",budget:70,mid:200,premium:460,
+    specs:"1\u00D7 sink (single or 1.5 bowl) + 1\u00D7 mixer tap. Undermount if quartz/granite countertop.",
+    budgetDesc:"Inset stainless steel + basic mixer",
+    midDesc:"Blanco/Franke SS or granite composite + single-lever mixer",
+    premiumDesc:"Undermount Blanco Silgranit + Grohe/Hansgrohe pull-out spray mixer",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:19,category:"Kitchen",item:"Splashback tiles",priority:"high",budget:30,mid:85,premium:210,
+    specs:"~3\u20134 m\u00B2. Typically 60cm height between countertop and wall units, along ~2.5\u20133m run.",
+    budgetDesc:"\u20AC8/m\u00B2 \u2014 basic white ceramic subway",
+    midDesc:"\u20AC22/m\u00B2 \u2014 patterned / metro tile, Spanish",
+    premiumDesc:"\u20AC55/m\u00B2 \u2014 glass mosaic or large-format porcelain",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+
+  // WALLS & PAINT (~140m\u00B2 total wall area excl. bathroom tiles)
+  {id:20,category:"Walls & Paint",item:"Wall plaster / putty finishing",priority:"high",budget:150,mid:300,premium:500,
+    specs:"All rooms: ~120\u2013140 m\u00B2 wall area needs skim/putty before painting. ~10\u201315 bags (25kg) finishing plaster.",
+    budgetDesc:"Single-pass local putty",
+    midDesc:"Knauf HP Finish / Weber multi-finish, 2-pass skim",
+    premiumDesc:"3-pass skim + fine sanding for flawless finish",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:21,category:"Walls & Paint",item:"Primer",priority:"high",budget:25,mid:50,premium:80,
+    specs:"~140 m\u00B2 walls + ~50 m\u00B2 ceilings = ~190 m\u00B2. Need ~20\u201325L primer (~8\u201310 m\u00B2/L coverage).",
+    budgetDesc:"Local acrylic primer",
+    midDesc:"Jupol / Dulux deep primer",
+    premiumDesc:"Zinsser BIN shellac-based (blocks stains & odours)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:22,category:"Walls & Paint",item:"Wall paint \u2014 2 coats, all rooms",priority:"high",budget:80,mid:180,premium:360,
+    specs:"~190 m\u00B2 \u00D7 2 coats = ~380 m\u00B2 coverage. Need ~30\u201340L paint (~10\u201312 m\u00B2/L). Neutral white/off-white for rental.",
+    budgetDesc:"\u20AC2/L \u2014 local brand emulsion",
+    midDesc:"\u20AC5/L \u2014 Dulux / Jupol, washable matt",
+    premiumDesc:"\u20AC10/L \u2014 Farrow & Ball / Little Greene, estate emulsion",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:23,category:"Walls & Paint",item:"Levelling compound (floors)",priority:"medium",budget:40,mid:80,premium:150,
+    specs:"~39 m\u00B2 if full coverage needed (living+bedroom+hall). ~8\u201310 bags (25kg). May not be needed if screed is level.",
+    budgetDesc:"Basic self-levelling, local brand",
+    midDesc:"Weber.floor 4150 / Ceresit CN 76",
+    premiumDesc:"Mapei Ultraplan Eco, fibre-reinforced",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+
+  // ELECTRICAL
+  {id:24,category:"Electrical",item:"Light switches + socket frames",priority:"high",budget:50,mid:140,premium:310,
+    specs:"~18\u201320 points total. Estimate: 8\u201310 sockets, 5\u20136 switches, 2\u20133 TV/data points. All need mechanism + frame.",
+    budgetDesc:"\u20AC2.5/point \u2014 basic white plastic (Makel/Viko)",
+    midDesc:"\u20AC7/point \u2014 Schneider Unica / Legrand Valena Life",
+    premiumDesc:"\u20AC16/point \u2014 Gira E2 / Jung LS990, flush mount",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:25,category:"Electrical",item:"Light fixtures (all rooms)",priority:"medium",budget:80,mid:250,premium:560,
+    specs:"~7\u20138 fixtures: living (1\u20132), kitchen (1\u20132), bedroom (1), bathroom (1), hallway (1), terrace (1).",
+    budgetDesc:"\u20AC10\u201315 each \u2014 basic LED panels/downlights",
+    midDesc:"\u20AC30\u201340 each \u2014 modern design LED (Nowodvorski, Azzardo)",
+    premiumDesc:"\u20AC70+ each \u2014 statement pendants, architectural spots",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:26,category:"Electrical",item:"Doorbell / intercom",priority:"low",budget:20,mid:50,premium:130,
+    specs:"1\u00D7 unit. Check if building has pre-wired intercom system.",
+    budgetDesc:"Basic audio intercom handset",
+    midDesc:"Video intercom, 4.3\" screen (Commax/Fermax)",
+    premiumDesc:"Smart video intercom, WiFi, phone app (Ring/2N)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:27,category:"Electrical",item:"Consumer unit / breaker cover",priority:"low",budget:15,mid:30,premium:60,
+    specs:"1\u00D7 cover/door for distribution board. Check if developer has already fitted one.",
+    budgetDesc:"Basic plastic cover",
+    midDesc:"ABB / Schneider flush cover",
+    premiumDesc:"Metal flush cover, lockable",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+
+  // PLUMBING & HEATING
+  {id:28,category:"Plumbing & Heating",item:"Radiators",priority:"high",budget:140,mid:320,premium:620,
+    specs:"2\u00D7 radiators: living room (~2000W for 23.9m\u00B2) + bedroom (~1000W for 12.4m\u00B2). Type 22 panel or equivalent.",
+    budgetDesc:"Basic steel panel (Korado Radik, white)",
+    midDesc:"Compact design panel (Purmo/Kermi), integrated valves",
+    premiumDesc:"Designer vertical / flat-front (Zehnder, Vasco)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:29,category:"Plumbing & Heating",item:"Radiator valves + thermostats",priority:"medium",budget:25,mid:60,premium:130,
+    specs:"2\u00D7 sets (one per radiator). Each set: 1\u00D7 TRV head + 1\u00D7 lockshield valve.",
+    budgetDesc:"Basic manual valves",
+    midDesc:"Thermostatic radiator valves (Danfoss/Herz)",
+    premiumDesc:"Smart TRVs with app control (tado\u00B0 / Netatmo)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:30,category:"Plumbing & Heating",item:"Washing machine connections",priority:"medium",budget:15,mid:30,premium:50,
+    specs:"1\u00D7 set: cold water tap valve + drain standpipe + hose connector. Location: typically bathroom or kitchen.",
+    budgetDesc:"Basic angle valve + waste",
+    midDesc:"Chrome self-closing valve + concealed waste",
+    premiumDesc:"Integrated box (Geberit) with isolator + drain",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:31,category:"Plumbing & Heating",item:"Water heater / boiler",priority:"medium",budget:180,mid:380,premium:660,
+    specs:"1\u00D7 unit. If no central heating: 50\u201380L electric boiler or gas combi. Confirm with developer first!",
+    budgetDesc:"50L electric boiler (Eldom/Tesy, local BG brand)",
+    midDesc:"80L Ariston/Bosch electric or wall-hung gas combi",
+    premiumDesc:"Vaillant/Viessmann condensing combi or heat pump",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+
+  // DOORS & HARDWARE
+  {id:32,category:"Doors & Hardware",item:"Interior doors + frames + handles",priority:"high",budget:210,mid:450,premium:920,
+    specs:"3\u00D7 doors: bedroom, bathroom, storage/utility. Each = door leaf + frame + hinges + handle. Standard 80\u00D7200cm.",
+    budgetDesc:"\u20AC70/door \u2014 hollow-core, white primed",
+    midDesc:"\u20AC150/door \u2014 solid MDF, modern flat panel, satin chrome handles",
+    premiumDesc:"\u20AC300+/door \u2014 solid wood or glass-insert, designer hardware",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:33,category:"Doors & Hardware",item:"Front door lock upgrade",priority:"medium",budget:30,mid:80,premium:210,
+    specs:"1\u00D7 lock mechanism + cylinder. Check existing lock grade before buying.",
+    budgetDesc:"New Euro cylinder, 3 keys",
+    midDesc:"Anti-snap cylinder + security escutcheon (Yale/EVVA)",
+    premiumDesc:"Smart lock with keypad/app (Nuki/Yale Linus)",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+
+  // WINDOWS & BLINDS
+  {id:34,category:"Windows & Blinds",item:"Interior window sills",priority:"medium",budget:40,mid:110,premium:230,
+    specs:"~3\u20134 windows. Common widths: 20\u201330cm depth, lengths vary. Marble is standard in Bulgarian apartments.",
+    budgetDesc:"PVC window sills",
+    midDesc:"Composite marble / engineered stone",
+    premiumDesc:"Natural marble sills, polished",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:35,category:"Windows & Blinds",item:"Blinds / window coverings",priority:"medium",budget:60,mid:160,premium:360,
+    specs:"3\u20134 windows. Measure each window precisely. Bedroom needs blackout capability.",
+    budgetDesc:"\u20AC15\u201320/window \u2014 basic roller blind",
+    midDesc:"\u20AC40\u201350/window \u2014 blackout roller or wooden venetian",
+    premiumDesc:"\u20AC90+/window \u2014 motorised roller with remote/app",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+
+  // CLIMATE & VENTILATION
+  {id:36,category:"Climate & Ventilation",item:"AC unit \u2014 living room",priority:"high",budget:350,mid:580,premium:950,
+    specs:"1\u00D7 split system for 23.9 m\u00B2. Need ~3.5kW cooling capacity. Includes indoor unit, outdoor unit, installation.",
+    budgetDesc:"Midea/Haier 12000 BTU, basic inverter",
+    midDesc:"Daikin Sensira / Gree Fairy 12000 BTU, A++ rated",
+    premiumDesc:"Daikin Perfera / Mitsubishi MSZ-LN, A+++, WiFi",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:37,category:"Climate & Ventilation",item:"AC unit \u2014 bedroom",priority:"medium",budget:280,mid:460,premium:780,
+    specs:"1\u00D7 split system for 12.4 m\u00B2. Need ~2.5kW. Prioritise quiet operation for sleeping.",
+    budgetDesc:"Midea/Haier 9000 BTU",
+    midDesc:"Daikin Sensira / Gree 9000 BTU, A++, quiet mode",
+    premiumDesc:"Daikin Stylish / Mitsubishi MSZ-LN, whisper mode",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:38,category:"Climate & Ventilation",item:"Kitchen extractor hood",priority:"medium",budget:60,mid:150,premium:360,
+    specs:"1\u00D7 hood, 60cm wide (standard). Open-plan kitchen = need good extraction (min 400 m\u00B3/h airflow).",
+    budgetDesc:"Basic canopy hood, 60cm",
+    midDesc:"Slim telescopic or T-shape chimney hood (Bosch/Gorenje)",
+    premiumDesc:"Ceiling/island hood or downdraft (Elica, Faber)",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+
+  // FINISHING TOUCHES
+  {id:39,category:"Finishing Touches",item:"Ceiling cornices / mouldings",priority:"low",budget:40,mid:100,premium:225,
+    specs:"~30\u201335 linear metres room perimeter. 2m lengths \u2192 ~17\u201318 pieces.",
+    budgetDesc:"Basic polystyrene, 5cm profile",
+    midDesc:"Polyurethane, 8\u201310cm profile (NMC/Orac Decor)",
+    premiumDesc:"Orac Decor premium / plaster mouldings",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:40,category:"Finishing Touches",item:"Cable channels / trunking",priority:"low",budget:15,mid:35,premium:75,
+    specs:"Depends on exposed wiring \u2014 typically 5\u201310m of mini-trunking if needed. May not be needed if wiring is chased in.",
+    budgetDesc:"Basic white PVC mini-trunking",
+    midDesc:"Colour-matched PVC, paintable",
+    premiumDesc:"Aluminium trunking, brushed finish",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+  {id:41,category:"Finishing Touches",item:"Built-in wardrobe (bedroom)",priority:"medium",budget:300,mid:650,premium:1400,
+    specs:"1\u00D7 wardrobe, typically 1.5\u20132m wide \u00D7 2.4m tall. Sliding or hinged doors. Internal: shelves + hanging rail.",
+    budgetDesc:"Flat-pack PAX-style, laminate",
+    midDesc:"Custom MDF, soft-close sliding doors, mirror option",
+    premiumDesc:"Custom solid wood or lacquered, LED interior lighting",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:42,category:"Finishing Touches",item:"Terrace finish / outdoor flooring",priority:"low",budget:50,mid:130,premium:310,
+    specs:"4.3 m\u00B2 terrace. Options: outdoor tiles, WPC decking, or interlocking tiles. Include railing touch-up if needed.",
+    budgetDesc:"Interlocking plastic tiles (IKEA Runnen style)",
+    midDesc:"WPC composite decking tiles + railing paint",
+    premiumDesc:"Porcelain outdoor tiles (20mm) + stainless balustrade",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+
+  // APPLIANCES
+  {id:43,category:"Appliances",item:"Oven + hob",priority:"high",budget:200,mid:450,premium:920,
+    specs:"1\u00D7 built-in oven (60cm) + 1\u00D7 hob (4-zone, 60cm). Gas or electric hob \u2014 check kitchen gas availability.",
+    budgetDesc:"Beko / Candy basic oven + ceramic hob",
+    midDesc:"Bosch Serie 4 / Gorenje oven + ceramic/gas hob",
+    premiumDesc:"Siemens iQ500 / AEG oven + induction hob with boost",
+    notes:"",done:false,builderNeeded:true,selectedTier:"mid"},
+  {id:44,category:"Appliances",item:"Fridge-freezer",priority:"high",budget:180,mid:380,premium:720,
+    specs:"1\u00D7 unit. Freestanding or built-in. For 1-bed rental: 180\u2013250L total volume is ideal.",
+    budgetDesc:"Beko/Candy 180L, A+ rated",
+    midDesc:"Bosch Serie 4 / Gorenje, 230L, A++, low-frost",
+    premiumDesc:"Liebherr / Samsung, no-frost, A+++, 250L+",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+  {id:45,category:"Appliances",item:"Washing machine",priority:"high",budget:180,mid:350,premium:620,
+    specs:"1\u00D7 unit. Front-loader, 7\u20138kg capacity. Check water connections location (bathroom or kitchen).",
+    budgetDesc:"Beko/Candy 7kg, 1200rpm, A+",
+    midDesc:"Bosch Serie 4 / LG, 8kg, 1400rpm, A+++, quiet",
+    premiumDesc:"Miele / Bosch Serie 8, 9kg, steam, i-DOS dosing",
+    notes:"",done:false,builderNeeded:false,selectedTier:"mid"},
+];
+
+const STORES=[
+  {name:"HIKOVI",locations:"ul. Opalchenska 46; bul. T. Kableshkov 53",type:"Tiles & Bath",note:"Specialist showroom \u2014 browse & compare"},
+  {name:"Urban Concept",locations:"156 Cherni Vrah Blvd, Sofia",type:"Premium Tiles",note:"Italian/Spanish porcelain, large format"},
+  {name:"Studio Sense",locations:"11 Prof. Zhivko Stalev, Malinova Dolina",type:"Premium Tiles",note:"Free 3D bathroom design with tile orders!"},
+  {name:"SIKO",locations:"bul. A. Stamboliyski; kv. Lyulin",type:"Tiles & Bath",note:"Huge catalogue, payment plans"},
+  {name:"Forma D",locations:"Multiple Sofia locations",type:"Tiles & Bath",note:"Market leader in BG"},
+  {name:"Praktiker",locations:"bul. Tsarigradsko shose 323",type:"DIY",note:"Adhesives, grout, paint, sundries"},
+  {name:"BauMax",locations:"bul. Vladimir Vazov 83",type:"DIY",note:"Compare prices with Praktiker"},
+  {name:"Formabania.bg",locations:"Online \u2014 free delivery Bulgaria-wide",type:"Online",note:"Spanish, Italian, Turkish ranges"},
+  {name:"Tile.Expert",locations:"tile.expert/en-bg",type:"Online",note:"150+ brands, 48h sample delivery"},
+];
+
+const CATEGORIES=["All","Bathroom","Flooring","Kitchen","Walls & Paint","Electrical","Plumbing & Heating","Doors & Hardware","Windows & Blinds","Climate & Ventilation","Finishing Touches","Appliances"];
+const CAT_ICONS={"Bathroom":"\u{1F6BF}","Flooring":"\u{1F3D7}","Kitchen":"\u{1F373}","Walls & Paint":"\u{1F3A8}","Electrical":"\u{1F4A1}","Plumbing & Heating":"\u{1F527}","Doors & Hardware":"\u{1F6AA}","Windows & Blinds":"\u{1FA9F}","Climate & Ventilation":"\u{2744}","Finishing Touches":"\u{2728}","Appliances":"\u{1F3E0}"};
+const PLABELS={high:"Builder Priority",medium:"Important",low:"Nice to Have"};
+const PCOLORS={high:"#e74c3c",medium:"#f39c12",low:"#27ae60"};
+const TIER_COLORS={budget:{border:"#3b82f6",bg:"#eff6ff",text:"#1d4ed8"},mid:{border:"#16a34a",bg:"#f0fdf4",text:"#15803d"},premium:{border:"#d97706",bg:"#fffbeb",text:"#92400e"}};
+
+// ─── PASSWORD ───────────────────────────────────────────────────────────────
+function PasswordScreen({onSuccess}){
+  const[pw,setPw]=useState("");
+  const[error,setError]=useState(false);
+  const submit=e=>{e.preventDefault();if(pw==="WatermelonSoup")onSuccess();else{setError(true);setTimeout(()=>setError(false),2000)}};
+  return(
+    <div className="password-screen">
+      <div className="card" style={{padding:40,maxWidth:400,width:"90%",textAlign:"center"}}>
+        <svg width="80" height="80" viewBox="0 0 80 80" fill="none" style={{marginBottom:12}}>
+          <rect x="10" y="20" width="60" height="50" rx="4" fill="#0f3460"/>
+          <rect x="10" y="20" width="60" height="50" rx="4" stroke="#1a1a2e" strokeWidth="2"/>
+          <rect x="18" y="28" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.9"/>
+          <rect x="34" y="28" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.7"/>
+          <rect x="50" y="28" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.9"/>
+          <rect x="18" y="44" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.6"/>
+          <rect x="34" y="44" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.9"/>
+          <rect x="50" y="44" width="12" height="10" rx="2" fill="#e2b04a" opacity="0.5"/>
+          <rect x="32" y="56" width="16" height="14" rx="2" fill="#16213e" stroke="#e2b04a" strokeWidth="1.5"/>
+          <circle cx="44" cy="63" r="1.5" fill="#e2b04a"/>
+          <polygon points="5,22 40,4 75,22" fill="#16213e" stroke="#1a1a2e" strokeWidth="2" strokeLinejoin="round"/>
+          <line x1="40" y1="4" x2="40" y2="0" stroke="#e2b04a" strokeWidth="2" strokeLinecap="round"/>
+          <circle cx="40" cy="0" r="2" fill="#e2b04a"/>
+        </svg>
+        <h1 style={{fontSize:22,fontWeight:700,color:"#1a1a2e",marginBottom:6}}>Sofia Apartment</h1>
+        <p style={{color:"#6b7280",marginBottom:24,fontSize:14}}>Enter password to access the project tracker</p>
+        <form onSubmit={submit}>
+          <input type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password"
+            style={{width:"100%",padding:"10px 14px",border:error?"2px solid #e74c3c":"1px solid #e5e7eb",borderRadius:8,fontSize:15,marginBottom:12}} autoFocus/>
+          {error&&<p style={{color:"#e74c3c",fontSize:13,marginBottom:8}}>Incorrect password</p>}
+          <button type="submit" style={{width:"100%",padding:"10px 0",background:"#0f3460",color:"white",border:"none",borderRadius:8,fontSize:15,fontWeight:600,cursor:"pointer"}}>Enter</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── FLOOR PLAN SVG ─────────────────────────────────────────────────────────
+function FloorPlan({activeRoom,onRoomClick}){
+  const rooms=[
+    {id:"bathroom",label:"Bathroom",area:"4.46 m\u00B2",x:30,y:20,w:100,h:120},
+    {id:"hallway",label:"Hallway",area:"3.0 m\u00B2",x:130,y:20,w:80,h:120},
+    {id:"living",label:"Living / Kitchen",area:"23.9 m\u00B2",x:210,y:20,w:260,h:190},
+    {id:"bedroom",label:"Bedroom",area:"12.4 m\u00B2",x:30,y:140,w:180,h:135},
+    {id:"terrace",label:"Terrace",area:"4.3 m\u00B2",x:330,y:210,w:140,h:55},
+  ];
+  return(
+    <svg viewBox="0 0 510 310" style={{width:"100%",maxWidth:550}}>
+      <rect x="25" y="15" width="455" height="260" fill="none" stroke="#1a1a2e" strokeWidth="3" rx="2"/>
+      {rooms.map(r=>(
+        <g key={r.id} onClick={()=>onRoomClick(r.id)} style={{cursor:"pointer"}}>
+          <rect x={r.x} y={r.y} width={r.w} height={r.h} className={`floor-plan-room ${activeRoom===r.id?"active":""}`} rx="2"/>
+          <text x={r.x+r.w/2} y={r.y+r.h/2-6} textAnchor="middle" fontSize="11" fontWeight="600" fill="#1a1a2e">{r.label}</text>
+          <text x={r.x+r.w/2} y={r.y+r.h/2+10} textAnchor="middle" fontSize="10" fill="#6b7280">{r.area}</text>
+        </g>
+      ))}
+      <text x="255" y="298" textAnchor="middle" fontSize="10" fill="#9ca3af">Total: 58.0 m{"\u00B2"} (Overall: ~10.4 m {"\u00D7"} 5.4 m)</text>
+    </svg>
+  );
+}
+
+// ─── TIER SELECTOR ──────────────────────────────────────────────────────────
+function TierSelector({item,onSelect}){
+  const tiers=[
+    {key:"budget",label:"BUDGET",price:item.budget,desc:item.budgetDesc},
+    {key:"mid",label:"MID-RANGE",price:item.mid,desc:item.midDesc},
+    {key:"premium",label:"PREMIUM",price:item.premium,desc:item.premiumDesc},
+  ];
+  return(
+    <div style={{display:"flex",gap:6,marginTop:6}}>
+      {tiers.map(t=>{
+        const sel=item.selectedTier===t.key;
+        const c=TIER_COLORS[t.key];
+        return(
+          <div key={t.key} className={`tier-btn ${sel?"selected-"+t.key:""}`}
+            onClick={e=>{e.stopPropagation();onSelect(item.id,t.key)}}
+            style={sel?{borderColor:c.border,background:c.bg}:{}}>
+            <div className="tier-label" style={{color:sel?c.text:"#9ca3af"}}>{t.label}</div>
+            <div className="tier-price" style={{color:sel?c.text:"#6b7280"}}>{"\u20AC"}{t.price.toLocaleString()}</div>
+            {sel&&t.desc&&<div style={{fontSize:10,color:c.text,marginTop:3,lineHeight:1.3,opacity:0.85}}>{t.desc}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── MAIN APP ───────────────────────────────────────────────────────────────
+function App(){
+  const[authenticated,setAuthenticated]=useState(false);
+  const[items,setItems]=useState(INITIAL_ITEMS);
+  const[activeTab,setActiveTab]=useState("property");
+  const[filterCat,setFilterCat]=useState("All");
+  const[filterPriority,setFilterPriority]=useState("all");
+  const[showDone,setShowDone]=useState(true);
+  const[collapsedCats,setCollapsedCats]=useState({});
+  const[activeRoom,setActiveRoom]=useState(null);
+
+  const toggleDone=useCallback(id=>{setItems(p=>p.map(i=>i.id===id?{...i,done:!i.done}:i))},[]);
+  const updateNote=useCallback((id,n)=>{setItems(p=>p.map(i=>i.id===id?{...i,notes:n}:i))},[]);
+  const selectTier=useCallback((id,tier)=>{setItems(p=>p.map(i=>i.id===id?{...i,selectedTier:tier}:i))},[]);
+
+  const stats=useMemo(()=>{
+    const total=items.length;
+    const done=items.filter(i=>i.done).length;
+    const selectedTotal=items.reduce((s,i)=>s+i[i.selectedTier],0);
+    const selectedDone=items.filter(i=>i.done).reduce((s,i)=>s+i[i.selectedTier],0);
+    const budgetTotal=items.reduce((s,i)=>s+i.budget,0);
+    const midTotal=items.reduce((s,i)=>s+i.mid,0);
+    const premiumTotal=items.reduce((s,i)=>s+i.premium,0);
+    const byCategory={};
+    CATEGORIES.filter(c=>c!=="All").forEach(cat=>{
+      const ci=items.filter(i=>i.category===cat);
+      byCategory[cat]={
+        total:ci.length,
+        done:ci.filter(i=>i.done).length,
+        selectedTotal:ci.reduce((s,i)=>s+i[i.selectedTier],0),
+        budgetTotal:ci.reduce((s,i)=>s+i.budget,0),
+        midTotal:ci.reduce((s,i)=>s+i.mid,0),
+        premiumTotal:ci.reduce((s,i)=>s+i.premium,0),
+      };
+    });
+    var fc=selectedTotal+3500;
+    var uvl=58*1800,uvh=58*2080,fvl=58*2200,fvh=58*2700;
+    var pul=fvl-uvh,puh=fvh-uvl;
+    var pnl=pul-fc,pnh=puh-fc;
+    var prl=Math.round(pul/fc*100),prh=Math.round(puh/fc*100);
+    var pgc=pnl>=0?"#15803d":"#dc2626";
+    return{total,done,selectedTotal,selectedDone,remaining:selectedTotal-selectedDone,budgetTotal,midTotal,premiumTotal,byCategory,fc,uvl,uvh,fvl,fvh,pul,puh,pnl,pnh,prl,prh,pgc};
+  },[items]);
+
+  const filtered=useMemo(()=>{
+    return items.filter(i=>{
+      if(filterCat!=="All"&&i.category!==filterCat)return false;
+      if(filterPriority!=="all"&&i.priority!==filterPriority)return false;
+      if(!showDone&&i.done)return false;
+      return true;
+    });
+  },[items,filterCat,filterPriority,showDone]);
+
+  if(!authenticated)return <PasswordScreen onSuccess={()=>setAuthenticated(true)}/>;
+
+  const fmt=n=>"\u20AC"+n.toLocaleString();
+  const TABS=[["property","\u{1F3E0} Property"],["checklist","\u{1F4CB} Checklist"],["budget","\u{1F4B0} Budget"],["rental","\u{1F4CA} Rental"],["stores","\u{1F3EA} Stores"]];
+
+  return(
+    <div style={{minHeight:"100vh"}}>
+      {/* Header */}
+      <div className="gradient-header" style={{padding:"18px 0 0 0"}}>
+        <div style={{maxWidth:1100,margin:"0 auto",padding:"0 20px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:12,marginBottom:14}}>
+            <div>
+              <h1 style={{color:"white",fontSize:21,fontWeight:700,margin:0}}>Sofia Apartment</h1>
+              <p style={{color:"#94a3b8",fontSize:12,margin:"3px 0 0 0"}}>58 m{"\u00B2"} {"\u00B7"} 1 Bed {"\u00B7"} Open-plan {"\u00B7"} Terrace</p>
+            </div>
+            <div className="stat-cards" style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <div style={{background:"rgba(255,255,255,0.1)",borderRadius:10,padding:"7px 12px",textAlign:"center",minWidth:80}}>
+                <div style={{fontSize:9,color:"#94a3b8",fontWeight:500}}>PROGRESS</div>
+                <div style={{fontSize:17,fontWeight:700,color:"#e2b04a"}}>{stats.done}/{stats.total}</div>
+              </div>
+              <div style={{background:"rgba(255,255,255,0.1)",borderRadius:10,padding:"7px 12px",textAlign:"center",minWidth:100}}>
+                <div style={{fontSize:9,color:"#94a3b8",fontWeight:500}}>YOUR SELECTION</div>
+                <div style={{fontSize:15,fontWeight:700,color:"white"}}>{fmt(stats.selectedTotal)}</div>
+              </div>
+              <div style={{background:"rgba(255,255,255,0.1)",borderRadius:10,padding:"7px 12px",textAlign:"center",minWidth:100}}>
+                <div style={{fontSize:9,color:"#94a3b8",fontWeight:500}}>REMAINING</div>
+                <div style={{fontSize:15,fontWeight:700,color:"#f87171"}}>{fmt(stats.remaining)}</div>
+              </div>
+            </div>
+          </div>
+          <div className="progress-bar"><div className="progress-fill" style={{width:`${stats.done/stats.total*100}%`}}/></div>
+          <div style={{display:"flex",gap:0,marginTop:10,overflowX:"auto"}}>
+            {TABS.map(([key,label])=>(
+              <button key={key} onClick={()=>setActiveTab(key)} className={activeTab===key?"tab-active":"tab-inactive"}
+                style={{background:"none",border:"none",padding:"9px 14px",cursor:"pointer",fontSize:13,whiteSpace:"nowrap"}}>
+                <span className="tab-text">{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div style={{maxWidth:1100,margin:"0 auto",padding:"20px 20px"}}>
+
+        {/* ─── PROPERTY TAB ─── */}
+        {activeTab==="property"&&(
+          <div>
+            <div className="card" style={{padding:22,marginBottom:18}}>
+              <h2 style={{fontSize:17,fontWeight:600,color:"#1a1a2e",marginBottom:4}}>Floor Plan</h2>
+              <p style={{color:"#6b7280",fontSize:12,marginBottom:14}}>From architectural drawings (app2.dwg, 11 Feb 2026). Click a room for details.</p>
+              <div style={{display:"flex",gap:20,flexWrap:"wrap",alignItems:"flex-start"}}>
+                <div style={{flex:"1 1 320px"}}><FloorPlan activeRoom={activeRoom} onRoomClick={setActiveRoom}/></div>
+                <div style={{flex:"1 1 260px"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+                    <thead><tr style={{borderBottom:"2px solid #e5e7eb"}}>
+                      <th style={{textAlign:"left",padding:"7px 8px",color:"#6b7280",fontWeight:600}}>Room</th>
+                      <th style={{textAlign:"right",padding:"7px 8px",color:"#6b7280",fontWeight:600}}>Area</th>
+                      <th style={{textAlign:"right",padding:"7px 8px",color:"#6b7280",fontWeight:600}}>Dims</th>
+                    </tr></thead>
+                    <tbody>{ROOMS.map((r,i)=>(
+                      <tr key={i} className="budget-row">
+                        <td style={{padding:"7px 8px",fontWeight:500}}>{r.name}</td>
+                        <td style={{textAlign:"right",padding:"7px 8px"}}>{r.area} m{"\u00B2"}</td>
+                        <td style={{textAlign:"right",padding:"7px 8px",color:"#6b7280",fontSize:11}}>{r.dims}</td>
+                      </tr>
+                    ))}</tbody>
+                    <tfoot><tr style={{borderTop:"2px solid #1a1a2e",fontWeight:700}}>
+                      <td style={{padding:"7px 8px"}}>Total</td>
+                      <td style={{textAlign:"right",padding:"7px 8px"}}>58.0 m{"\u00B2"}</td>
+                      <td style={{textAlign:"right",padding:"7px 8px",color:"#6b7280",fontSize:11}}>~10.4{"\u00D7"}5.4 m</td>
+                    </tr></tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* Dimension note */}
+            <div className="card" style={{padding:16,marginBottom:18,borderLeft:"4px solid #16a34a"}}>
+              <h3 style={{fontSize:14,fontWeight:600,color:"#15803d",marginBottom:4}}>{"\u2705"} Bathroom: Larger Layout Confirmed</h3>
+              <p style={{fontSize:12,color:"#4b5563",margin:0,lineHeight:1.6}}>
+                Using the confirmed 4.46 m{"\u00B2"} bathroom (1.8{"\u00D7"}2.48m) from a.pdf.
+                The earlier over picture.pdf showed ~3.0 m{"\u00B2"} before the wall was moved. All tile quantities are based on the final larger layout.
+              </p>
+            </div>
+
+            {/* Quantities & questions */}
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:14}} className="grid-responsive">
+              <div className="card" style={{padding:18}}>
+                <h3 style={{fontSize:14,fontWeight:600,color:"#1a1a2e",marginBottom:8}}>{"\u{1F6BF}"} Bathroom Tile Quantities</h3>
+                <div style={{fontSize:12,color:"#4b5563",lineHeight:1.8}}>
+                  <div><strong>Floor:</strong> 4.46 m{"\u00B2"} {"\u2192"} ~5.0 m{"\u00B2"} (+10%)</div>
+                  <div><strong>Walls:</strong> ~21.6 m{"\u00B2"} {"\u2192"} ~23.8 m{"\u00B2"} (+10%)</div>
+                  <div><strong>Total to order:</strong> ~28.7 m{"\u00B2"}</div>
+                </div>
+              </div>
+              <div className="card" style={{padding:18}}>
+                <h3 style={{fontSize:14,fontWeight:600,color:"#1a1a2e",marginBottom:8}}>{"\u{1F3D7}"} LVT Flooring Quantities</h3>
+                <div style={{fontSize:12,color:"#4b5563",lineHeight:1.8}}>
+                  <div><strong>Living/Kitchen:</strong> 23.9 m{"\u00B2"}</div>
+                  <div><strong>Bedroom:</strong> 12.4 m{"\u00B2"}</div>
+                  <div><strong>Hallway:</strong> 3.0 m{"\u00B2"}</div>
+                  <div><strong>Total:</strong> 39.3 m{"\u00B2"} {"\u2192"} <strong>~43 m{"\u00B2"}</strong> (+10%)</div>
+                </div>
+              </div>
+              <div className="card" style={{padding:18,borderLeft:"4px solid #0f3460"}}>
+                <h3 style={{fontSize:14,fontWeight:600,color:"#0f3460",marginBottom:8}}>{"\u2753"} Questions for Developer</h3>
+                <div style={{fontSize:12,color:"#4b5563",lineHeight:1.8}}>
+                  <div>{"\u25A1"} First-fix wiring & plumbing done?</div>
+                  <div>{"\u25A1"} Central heating or own boiler?</div>
+                  <div>{"\u25A1"} Floor screed condition?</div>
+                  <div>{"\u25A1"} AC external unit mounting OK?</div>
+                  <div>{"\u25A1"} Which bathroom layout is final?</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ─── CHECKLIST TAB ─── */}
+        {activeTab==="checklist"&&(
+          <div>
+            <div className="card" style={{padding:12,marginBottom:18,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+              <select value={filterCat} onChange={e=>setFilterCat(e.target.value)} style={{padding:"5px 8px",border:"1px solid #e5e7eb",borderRadius:6,fontSize:12}}>
+                {CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
+              </select>
+              <select value={filterPriority} onChange={e=>setFilterPriority(e.target.value)} style={{padding:"5px 8px",border:"1px solid #e5e7eb",borderRadius:6,fontSize:12}}>
+                <option value="all">All Priorities</option>
+                <option value="high">Builder Priority</option>
+                <option value="medium">Important</option>
+                <option value="low">Nice to Have</option>
+              </select>
+              <label style={{fontSize:12,color:"#6b7280",display:"flex",alignItems:"center",gap:4,cursor:"pointer"}}>
+                <input type="checkbox" checked={showDone} onChange={()=>setShowDone(!showDone)}/> Show completed
+              </label>
+              <span style={{marginLeft:"auto",fontSize:11,color:"#9ca3af"}}>{filtered.length}/{items.length} items {"\u00B7"} Selected: {fmt(filtered.reduce((s,i)=>s+i[i.selectedTier],0))}</span>
+            </div>
+
+            <div className="card" style={{padding:12,marginBottom:18,background:"#f0f9ff",border:"1px solid #bfdbfe"}}>
+              <p style={{fontSize:12,color:"#1d4ed8",margin:0}}>{"\u{1F4A1}"} <strong>Tap a pricing tier</strong> for each item to build your personalised budget. The header total updates automatically.</p>
+            </div>
+
+            {(filterCat==="All"?CATEGORIES.filter(c=>c!=="All"):[filterCat]).map(cat=>{
+              const catItems=filtered.filter(i=>i.category===cat);
+              if(catItems.length===0)return null;
+              const cs=stats.byCategory[cat];
+              return(
+                <div key={cat} style={{marginBottom:22}}>
+                  <div onClick={()=>setCollapsedCats(prev=>{const n={...prev};n[cat]=!n[cat];return n;})}
+                    style={{display:"flex",alignItems:"center",marginBottom:7,cursor:"pointer",userSelect:"none"}}>
+                    <span style={{fontSize:12,color:"#6b7280",marginRight:6,transition:"transform 0.2s",transform:collapsedCats[cat]?"rotate(-90deg)":"rotate(0deg)",display:"inline-block"}}>{"\u25BC"}</span>
+                    <h2 style={{fontSize:14,fontWeight:600,color:"#1a1a2e",margin:0}}>
+                      {CAT_ICONS[cat]} {cat}
+                      <span style={{fontSize:11,color:"#9ca3af",fontWeight:400,marginLeft:8}}>{cs.done}/{cs.total} {"\u00B7"} Selected: {fmt(cs.selectedTotal)}</span>
+                    </h2>
+                  </div>
+                  {!collapsedCats[cat]&&<div className="card" style={{overflow:"hidden"}}>
+                    {catItems.map((item,idx)=>(
+                      <div key={item.id} className={`priority-${item.priority}`}
+                        style={{padding:"10px 12px",borderBottom:idx<catItems.length-1?"1px solid #f3f4f6":"none",background:item.done?"#fafafa":"white"}}>
+                        <div style={{display:"flex",alignItems:"flex-start",gap:8}}>
+                          <input type="checkbox" checked={item.done} onChange={()=>toggleDone(item.id)}
+                            style={{marginTop:3,cursor:"pointer",width:16,height:16,accentColor:"#0f3460"}}/>
+                          <div style={{flex:1,minWidth:0}}>
+                            <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
+                              <span className={item.done?"checkbox-done":""} style={{fontSize:13,fontWeight:500}}>{item.item}</span>
+                              <span style={{fontSize:8,padding:"2px 5px",borderRadius:10,fontWeight:600,background:PCOLORS[item.priority]+"15",color:PCOLORS[item.priority]}}>{PLABELS[item.priority]}</span>
+                              {item.builderNeeded&&<span style={{fontSize:8,padding:"2px 5px",borderRadius:10,background:"#eef2ff",color:"#4338ca",fontWeight:500}}>{"\u{1F528}"} Builder</span>}
+                            </div>
+                            {item.specs&&<div style={{fontSize:11,color:"#4b5563",marginTop:5,padding:"5px 8px",background:"#f9fafb",borderRadius:6,lineHeight:1.5}}>
+                              <strong style={{color:"#374151"}}>What to buy:</strong> {item.specs}
+                            </div>}
+                            <TierSelector item={item} onSelect={selectTier}/>
+                            <div style={{marginTop:5}}>
+                              <input className="note-input" value={item.notes} onChange={e=>updateNote(item.id,e.target.value)} placeholder="Add a note\u2026"/>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ─── BUDGET TAB ─── */}
+        {activeTab==="budget"&&(
+          <div>
+            <div className="card" style={{padding:22,marginBottom:18}}>
+              <h2 style={{fontSize:17,fontWeight:600,marginBottom:4,color:"#1a1a2e"}}>Budget Overview</h2>
+              <p style={{color:"#6b7280",fontSize:12,marginBottom:18}}>Mid-range Sofia pricing (2026). All EUR. Select tiers in Checklist to customise.</p>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12,marginBottom:22}} className="grid-responsive">
+                <div style={{background:"#eff6ff",borderRadius:10,padding:14,textAlign:"center"}}>
+                  <div style={{fontSize:10,color:"#1d4ed8",fontWeight:600}}>ALL BUDGET</div>
+                  <div style={{fontSize:18,fontWeight:700,color:"#1d4ed8"}}>{fmt(stats.budgetTotal)}</div>
+                </div>
+                <div style={{background:"#f0fdf4",borderRadius:10,padding:14,textAlign:"center"}}>
+                  <div style={{fontSize:10,color:"#15803d",fontWeight:600}}>ALL MID-RANGE</div>
+                  <div style={{fontSize:18,fontWeight:700,color:"#15803d"}}>{fmt(stats.midTotal)}</div>
+                </div>
+                <div style={{background:"#fffbeb",borderRadius:10,padding:14,textAlign:"center"}}>
+                  <div style={{fontSize:10,color:"#92400e",fontWeight:600}}>ALL PREMIUM</div>
+                  <div style={{fontSize:18,fontWeight:700,color:"#92400e"}}>{fmt(stats.premiumTotal)}</div>
+                </div>
+                <div style={{background:"#faf5ff",borderRadius:10,padding:14,textAlign:"center"}}>
+                  <div style={{fontSize:10,color:"#7c3aed",fontWeight:600}}>YOUR SELECTION</div>
+                  <div style={{fontSize:18,fontWeight:700,color:"#7c3aed"}}>{fmt(stats.selectedTotal)}</div>
+                </div>
+              </div>
+
+              {/* Labour callout */}
+              <div style={{background:"#fef9ee",borderRadius:10,padding:14,marginBottom:20,borderLeft:"4px solid #f39c12"}}>
+                <p style={{fontSize:12,color:"#92400e",margin:0}}>
+                  <strong>+ Builder labour:</strong> {"\u20AC"}2,500{"\u2013"}{"\u20AC"}5,000 estimated for full fit-out (tiling, plumbing connections, electrics, painting, flooring, doors).
+                  <strong> Total all-in: {fmt(stats.selectedTotal+2500)}{"\u2013"}{fmt(stats.selectedTotal+5000)}</strong>
+                </p>
+              </div>
+
+              <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+                <thead><tr style={{borderBottom:"2px solid #e5e7eb"}}>
+                  <th style={{textAlign:"left",padding:"7px 8px",color:"#6b7280",fontWeight:600}}>Category</th>
+                  <th style={{textAlign:"center",padding:"7px 8px",color:"#6b7280",fontWeight:600}}>Done</th>
+                  <th style={{textAlign:"right",padding:"7px 8px",color:"#1d4ed8",fontWeight:600}}>Budget</th>
+                  <th style={{textAlign:"right",padding:"7px 8px",color:"#15803d",fontWeight:600}}>Mid</th>
+                  <th style={{textAlign:"right",padding:"7px 8px",color:"#92400e",fontWeight:600}}>Premium</th>
+                  <th style={{textAlign:"right",padding:"7px 8px",color:"#7c3aed",fontWeight:600}}>Selected</th>
+                </tr></thead>
+                <tbody>{CATEGORIES.filter(c=>c!=="All").map(cat=>{
+                  const s=stats.byCategory[cat];
+                  return(
+                    <tr key={cat} className="budget-row">
+                      <td style={{padding:"7px 8px",fontWeight:500}}>{CAT_ICONS[cat]} {cat}</td>
+                      <td style={{textAlign:"center",padding:"7px 8px"}}>
+                        <span style={{background:s.done===s.total&&s.total>0?"#dcfce7":"#fef3c7",color:s.done===s.total&&s.total>0?"#15803d":"#92400e",padding:"2px 6px",borderRadius:10,fontSize:10,fontWeight:600}}>{s.done}/{s.total}</span>
+                      </td>
+                      <td style={{textAlign:"right",padding:"7px 8px",color:"#3b82f6"}}>{fmt(s.budgetTotal)}</td>
+                      <td style={{textAlign:"right",padding:"7px 8px",color:"#16a34a"}}>{fmt(s.midTotal)}</td>
+                      <td style={{textAlign:"right",padding:"7px 8px",color:"#d97706"}}>{fmt(s.premiumTotal)}</td>
+                      <td style={{textAlign:"right",padding:"7px 8px",color:"#7c3aed",fontWeight:600}}>{fmt(s.selectedTotal)}</td>
+                    </tr>
+                  );
+                })}</tbody>
+                <tfoot><tr style={{borderTop:"2px solid #1a1a2e",fontWeight:700}}>
+                  <td style={{padding:"7px 8px"}}>TOTAL</td>
+                  <td style={{textAlign:"center",padding:"7px 8px"}}>{stats.done}/{stats.total}</td>
+                  <td style={{textAlign:"right",padding:"7px 8px",color:"#3b82f6"}}>{fmt(stats.budgetTotal)}</td>
+                  <td style={{textAlign:"right",padding:"7px 8px",color:"#16a34a"}}>{fmt(stats.midTotal)}</td>
+                  <td style={{textAlign:"right",padding:"7px 8px",color:"#d97706"}}>{fmt(stats.premiumTotal)}</td>
+                  <td style={{textAlign:"right",padding:"7px 8px",color:"#7c3aed"}}>{fmt(stats.selectedTotal)}</td>
+                </tr></tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ─── RENTAL TAB ─── */}
+        {activeTab==="rental"&&(
+          <div>
+            <div className="card" style={{padding:22,marginBottom:18}}>
+              <h2 style={{fontSize:17,fontWeight:600,marginBottom:4,color:"#1a1a2e"}}>Rental Income Estimate</h2>
+              <p style={{color:"#6b7280",fontSize:12,marginBottom:18}}>Sofia market Q1 2026. Furnished 1-bed, ~58 m{"\u00B2"}.</p>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,marginBottom:22}} className="grid-responsive">
+                <div style={{background:"#eff6ff",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#0369a1",fontWeight:600}}>CONSERVATIVE</div>
+                  <div style={{fontSize:24,fontWeight:700,color:"#0f3460"}}>{"\u20AC"}450<span style={{fontSize:12,fontWeight:400}}>/mo</span></div>
+                  <div style={{fontSize:11,color:"#6b7280",marginTop:3}}>Outer area, basic finish</div>
+                </div>
+                <div style={{background:"#f0fdf4",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#15803d",fontWeight:600}}>MID-RANGE (LIKELY)</div>
+                  <div style={{fontSize:24,fontWeight:700,color:"#15803d"}}>{"\u20AC"}550{"\u2013"}{"\u20AC"}650<span style={{fontSize:12,fontWeight:400}}>/mo</span></div>
+                  <div style={{fontSize:11,color:"#6b7280",marginTop:3}}>Good area, well-finished</div>
+                </div>
+                <div style={{background:"#fffbeb",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#a16207",fontWeight:600}}>PREMIUM</div>
+                  <div style={{fontSize:24,fontWeight:700,color:"#a16207"}}>{"\u20AC"}700{"\u2013"}{"\u20AC"}900<span style={{fontSize:12,fontWeight:400}}>/mo</span></div>
+                  <div style={{fontSize:11,color:"#6b7280",marginTop:3}}>Lozenets, Iztok, Oborishte</div>
+                </div>
+              </div>
+
+              <h3 style={{fontSize:14,fontWeight:600,marginBottom:10,color:"#1a1a2e"}}>Return on Your Selected Fit-Out ({fmt(stats.selectedTotal+3500)} avg with labour)</h3>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}} className="grid-responsive">
+                {[
+                  {label:"Annual Rent (mid)",value:"\u20AC6,600 \u2013 \u20AC7,800",note:"\u20AC550\u2013650 \u00D7 12"},
+                  {label:"Payback Period",value:((stats.selectedTotal+3500)/600/12).toFixed(1)+" \u2013 "+((stats.selectedTotal+3500)/550/12).toFixed(1)+" years",note:"Fit-out \u00F7 monthly rent"},
+                  {label:"Gross Yield on Fit-Out",value:Math.round(7200/(stats.selectedTotal+3500)*100)+"% \u2013 "+Math.round(6600/(stats.selectedTotal+3500)*100)+"%",note:"Annual rent \u00F7 fit-out cost"},
+                ].map((r,i)=>(
+                  <div key={i} style={{background:"#f9fafb",borderRadius:10,padding:12}}>
+                    <div style={{fontSize:10,color:"#6b7280",fontWeight:500,marginBottom:3}}>{r.label}</div>
+                    <div style={{fontSize:16,fontWeight:700,color:"#1a1a2e"}}>{r.value}</div>
+                    <div style={{fontSize:10,color:"#9ca3af",marginTop:2}}>{r.note}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="card" style={{padding:18}}>
+              <h3 style={{fontSize:14,fontWeight:600,color:"#1a1a2e",marginBottom:8}}>Tips to Maximise Rental Value</h3>
+              <div style={{fontSize:12,color:"#4b5563",lineHeight:1.8}}>
+                <p style={{marginBottom:5}}><strong>AC is essential</strong> {"\u2014"} Sofia summers hit 35{"\u00B0"}C+. Two units justify {"\u20AC"}50{"\u2013"}80/mo more rent.</p>
+                <p style={{marginBottom:5}}><strong>Built-in wardrobe</strong> {"\u2014"} Highest-ROI finishing item for rentals.</p>
+                <p style={{marginBottom:5}}><strong>Washing machine</strong> {"\u2014"} Standard expectation in Sofia. Budget as fit-out, not afterthought.</p>
+                <p style={{marginBottom:5}}><strong>Neutral finishes</strong> {"\u2014"} Light grey/beige LVT, white walls, clean fixtures. Broadest appeal.</p>
+                <p style={{marginBottom:0}}><strong>Professional photos</strong> {"\u2014"} {"\u20AC"}50{"\u2013"}100. Listings with quality images rent ~40% faster.</p>
+              </div>
+            </div>
+
+            <div className="card" style={{padding:22,marginTop:18}}>
+              <h2 style={{fontSize:17,fontWeight:600,marginBottom:4,color:"#1a1a2e"}}>Property Value Impact</h2>
+              <p style={{color:"#6b7280",fontSize:12,marginBottom:18}}>Estimated uplift from finishing a blank-shell apartment. Sofia market Q1 2026.</p>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,marginBottom:18}} className="grid-responsive">
+                <div style={{background:"#fef2f2",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#b91c1c",fontWeight:600}}>UNFINISHED (SHELL)</div>
+                  <div style={{fontSize:11,color:"#6b7280",marginTop:4}}>{"\u20AC"}1,800{"\u2013"}{"\u20AC"}2,080 / m{"\u00B2"}</div>
+                  <div style={{fontSize:20,fontWeight:700,color:"#991b1b",marginTop:4}}>{fmt(stats.uvl)}{"\u2013"}{fmt(stats.uvh)}</div>
+                  <div style={{fontSize:10,color:"#6b7280",marginTop:2}}>58 m{"\u00B2"} blank shell</div>
+                </div>
+                <div style={{background:"#f0fdf4",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#15803d",fontWeight:600}}>FINISHED {"&"} FURNISHED</div>
+                  <div style={{fontSize:11,color:"#6b7280",marginTop:4}}>{"\u20AC"}2,200{"\u2013"}{"\u20AC"}2,700 / m{"\u00B2"}</div>
+                  <div style={{fontSize:20,fontWeight:700,color:"#15803d",marginTop:4}}>{fmt(stats.fvl)}{"\u2013"}{fmt(stats.fvh)}</div>
+                  <div style={{fontSize:10,color:"#6b7280",marginTop:2}}>58 m{"\u00B2"} well-finished</div>
+                </div>
+                <div style={{background:"#eff6ff",borderRadius:10,padding:16}}>
+                  <div style={{fontSize:10,color:"#0369a1",fontWeight:600}}>VALUE UPLIFT</div>
+                  <div style={{fontSize:20,fontWeight:700,color:"#0f3460",marginTop:8}}>{fmt(stats.pul)}{"\u2013"}{fmt(stats.puh)}</div>
+                  <div style={{fontSize:10,color:"#6b7280",marginTop:2}}>Finished {"\u2212"} unfinished value</div>
+                </div>
+              </div>
+              <h3 style={{fontSize:14,fontWeight:600,marginBottom:10,color:"#1a1a2e"}}>Fit-Out Cost vs. Value Added</h3>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:12,marginBottom:18}} className="grid-responsive">
+                <div style={{background:"#f9fafb",borderRadius:10,padding:12}}>
+                  <div style={{fontSize:10,color:"#6b7280",fontWeight:500,marginBottom:3}}>YOUR FIT-OUT COST</div>
+                  <div style={{fontSize:16,fontWeight:700,color:"#1a1a2e"}}>{fmt(stats.fc)}</div>
+                  <div style={{fontSize:10,color:"#9ca3af",marginTop:2}}>Selected items + {"\u20AC"}3,500 labour</div>
+                </div>
+                <div style={{background:"#f9fafb",borderRadius:10,padding:12}}>
+                  <div style={{fontSize:10,color:"#6b7280",fontWeight:500,marginBottom:3}}>NET VALUE GAIN</div>
+                  <div style={{fontSize:16,fontWeight:700,color:stats.pgc}}>{fmt(stats.pnl)} {"\u2013"} {fmt(stats.pnh)}</div>
+                  <div style={{fontSize:10,color:"#9ca3af",marginTop:2}}>Value uplift minus fit-out cost</div>
+                </div>
+                <div style={{background:"#f9fafb",borderRadius:10,padding:12}}>
+                  <div style={{fontSize:10,color:"#6b7280",fontWeight:500,marginBottom:3}}>ROI ON FIT-OUT</div>
+                  <div style={{fontSize:16,fontWeight:700,color:"#0f3460"}}>{stats.prl}% {"\u2013"} {stats.prh}%</div>
+                  <div style={{fontSize:10,color:"#9ca3af",marginTop:2}}>Value uplift {"\u00F7"} fit-out cost</div>
+                </div>
+              </div>
+              <div style={{background:"#fffbeb",borderRadius:10,padding:14,border:"1px solid #fde68a"}}>
+                <div style={{fontSize:12,fontWeight:600,color:"#a16207",marginBottom:6}}>Key Takeaway</div>
+                <p style={{fontSize:12,color:"#4b5563",lineHeight:1.7,margin:0}}>In Sofia, finishing a blank-shell apartment typically adds {"\u20AC"}400{"\u2013"}{"\u20AC"}620 per m{"\u00B2"} to the property value. With a mid-range fit-out costing {fmt(stats.fc)}, you are looking at a net equity gain of {fmt(stats.pnl)} to {fmt(stats.pnh)}. The fit-out more than pays for itself in property value alone, before any rental income. Premium finishes push the value higher but with diminishing returns above mid-range for resale.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ─── STORES TAB ─── */}
+        {activeTab==="stores"&&(
+          <div>
+            <div className="card" style={{padding:16,marginBottom:18,borderLeft:"4px solid #0f3460"}}>
+              <h3 style={{fontSize:14,fontWeight:600,color:"#0f3460",marginBottom:6}}>Shopping Strategy</h3>
+              <div style={{fontSize:12,color:"#4b5563",lineHeight:1.7}}>
+                <p style={{marginBottom:3}}><strong>1.</strong> Browse online {"\u2014"} Formabania.bg + Tile.Expert to shortlist styles and prices.</p>
+                <p style={{marginBottom:3}}><strong>2.</strong> Visit showrooms {"\u2014"} Studio Sense / Urban Concept in Sofia to see and feel tiles.</p>
+                <p style={{marginBottom:3}}><strong>3.</strong> Use Studio Sense{"\u2019"}s <strong>free 3D bathroom design</strong> with tile orders.</p>
+                <p style={{marginBottom:0}}><strong>4.</strong> Sundries (adhesive, grout, silicone, paint) from Praktiker/BauMax {"\u2014"} cheaper there.</p>
+              </div>
+            </div>
+
+            {/* WHERE TO BUY BY CATEGORY & TIER */}
+            <h3 style={{fontSize:15,fontWeight:600,color:"#1a1a2e",marginBottom:12}}>Where to Buy {"\u2014"} by Category & Tier</h3>
+
+            {[
+              {cat:"Tiles (Bathroom, Kitchen, Splashback)",icon:"\u{1F6BF}",
+                budget:{store:"Praktiker / BauMax",note:"Own-brand and Turkish ceramics (Bien, Keros). Good enough for rental.",location:"bul. Tsarigradsko shose 323 / bul. Vladimir Vazov 83",
+                  links:[{label:"Praktiker \u2014 Bathroom Tiles",url:"https://praktiker.bg/en/Banya/c/P1303"},{label:"Praktiker \u2014 Building Materials",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"},{label:"Formabania \u2014 Turkish Tiles",url:"https://formabania.bg/en-gb/turkish-tiles-for-bathroom"}]},
+                mid:{store:"SIKO / Forma D / HIKOVI",note:"Spanish & Polish porcelain (Cersanit, Pamesa, Cifre). SIKO offers payment plans.",location:"SIKO: bul. A. Stamboliyski; HIKOVI: ul. Opalchenska 46",
+                  links:[{label:"SIKO \u2014 Bathroom Tiles",url:"https://siko.bg/en/floor-and-wall-coverings/bathroom-tiles"},{label:"Formabania \u2014 Spanish Tiles (Alaplana)",url:"https://formabania.bg/en-gb/bathroom-tiles-alaplana-valdivia"},{label:"Tile.Expert \u2014 Full Catalogue",url:"https://tile.expert/en-bg/catalogue"}]},
+                premium:{store:"Studio Sense / Urban Concept",note:"Italian (Marazzi, Atlas Concorde). Studio Sense: free 3D bathroom design with tile orders.",location:"Studio Sense: 11 Prof. Zhivko Stalev; Urban Concept: 156 Cherni Vrah Blvd",
+                  links:[{label:"Tile.Expert \u2014 Italian Premium",url:"https://tile.expert/en-bg"},{label:"Formabania \u2014 Duravit / Premium",url:"https://formabania.bg/en-gb/duravit-en-gb"},{label:"Studio Sense \u2014 visit showroom for Italian ranges",url:""}]},
+                online:"formabania.bg (free delivery) \u00B7 tile.expert/en-bg (150+ brands, 48h samples)"
+              },
+              {cat:"Bathroom Fixtures (Toilet, Sink, Shower)",icon:"\u{1F6BF}",
+                budget:{store:"Praktiker / BauMax",note:"Cersanit range. Close-coupled toilets, pedestal sinks. Functional.",location:"Multiple Sofia locations",
+                  links:[{label:"Praktiker \u2014 Bathrooms",url:"https://praktiker.bg/en/bathrooms"},{label:"SIKO \u2014 Sanitary Ware",url:"https://siko.bg/en/for-the-bathroom/sanitary-porcelain"},{label:"Formabania \u2014 Toilets",url:"https://formabania.bg/en-gb/toilets"}]},
+                mid:{store:"SIKO / Forma D / HIKOVI",note:"Roca, Ideal Standard. Wall-hung toilets, vanity units with storage. Best selection in Sofia.",location:"SIKO: bul. A. Stamboliyski; Forma D: multiple locations",
+                  links:[{label:"SIKO \u2014 Sinks",url:"https://siko.bg/en/for-the-bathroom/sanitary-porcelain/sinks"},{label:"SIKO \u2014 Shower Systems",url:"https://siko.bg/en/for-the-bathroom/showers,-shower-systems-and-accessories/shower-systems"},{label:"SIKO \u2014 Bathroom Furniture",url:"https://siko.bg/en/for-the-bathroom/bathroom-furniture"}]},
+                premium:{store:"Aquanova / Studio Sense",note:"Villeroy & Boch, Duravit, Hansgrohe. Designer vanities, rimless toilets, thermostatic systems.",location:"Aquanova: Simeonovsko Shose 118; Studio Sense: 11 Prof. Zhivko Stalev",
+                  links:[{label:"SIKO \u2014 Premium Faucets",url:"https://siko.bg/en/for-the-bathroom/faucets"},{label:"Formabania \u2014 Mirrors / Premium",url:"https://formabania.bg/en-gb/bathroom-mirrors"},{label:"Aquanova \u2014 visit showroom",url:""}]},
+                online:"formabania.bg (Roca, Ideal Standard) \u00B7 siko.bg"
+              },
+              {cat:"Flooring (LVT / Vinyl)",icon:"\u{1F3D7}",
+                budget:{store:"Praktiker / BauMax",note:"Basic click-vinyl and SPC. ~\u20AC13/m\u00B2. Check thickness (min 4mm).",location:"Multiple Sofia locations",
+                  links:[{label:"Bolgarica \u2014 All Flooring",url:"https://www.bolgarica.com/en-catalog-details-flooring.html"},{label:"Bolgarica \u2014 LVT Stone Look",url:"https://www.bolgarica.com/en-product-vinyl-floor-lvt-viterra-stone-vox-profile.html"},{label:"Praktiker \u2014 Building Materials",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"}]},
+                mid:{store:"Bolgarica / specialist flooring",note:"Arbiton, FINfloor, Quick-Step Livyn. \u20AC20\u201330/m\u00B2. Wood-look, 5mm+, good click system.",location:"bolgarica.com; also Praktiker premium range",
+                  links:[{label:"Bolgarica \u2014 LVT Wood Look",url:"https://www.bolgarica.com/en-product-vinyl-floor-lvt-viterra-wood-vox-profile.html"},{label:"Bolgarica \u2014 Laminate Flooring",url:"https://www.bolgarica.com/en-product-natura-line-collection-laminate-flooring-ac4-32-4v-8mm-agt.html"},{label:"Bolgarica \u2014 Underlay / Pads",url:"https://www.bolgarica.com/en-catalog-details-flooring-pads.html"}]},
+                premium:{store:"Specialist order / online import",note:"Amtico, Karndean, Quick-Step Pulse Pro. \u20AC35\u201350/m\u00B2. May need to order online.",location:"tile.expert or direct from brand distributors",
+                  links:[{label:"Tile.Expert \u2014 Browse catalogue",url:"https://tile.expert/en-bg"},{label:"Bolgarica \u2014 Premium range",url:"https://www.bolgarica.com/en-catalog-details-flooring.html"},{label:"Quick-Step \u2014 Dealer locator",url:""}]},
+                online:"bolgarica.com (BG specialist) \u00B7 Quick-Step dealer locator"
+              },
+              {cat:"Kitchen Cabinets & Countertops",icon:"\u{1F373}",
+                budget:{store:"Videnov / Furnish.bg",note:"Flat-pack & modular. Laminate doors. Delivery + fitting included.",location:"Videnov: multiple Sofia locations; furnish.bg",
+                  links:[{label:"Videnov \u2014 Standard Kitchens",url:"https://en.videnov.bg/products/standart-kitchens"},{label:"Videnov \u2014 Modular Kitchens",url:"https://en.videnov.bg/products/modular-kitchens"},{label:"Videnov \u2014 All Kitchen",url:"https://en.videnov.bg/products/kitchen"}]},
+                mid:{store:"TM Kitchens / local joinery",note:"Custom-measured, locally made. Soft-close, painted MDF, quartz worktops. Get 2\u20133 quotes.",location:"Visit 2\u20133 workshops for quotes",
+                  links:[{label:"Videnov \u2014 Vellea Home (higher range)",url:"https://en.videnov.bg/products/modular-kitchens"},{label:"FurnitureKing \u2014 Kitchen Units",url:"https://furniture-bulgaria.net/fitted-kitchens/kitchen-units"},{label:"Search \u2018mebelni kuhni Sofia\u2019 for local joiners",url:""}]},
+                premium:{store:"Mobelplast / German dealers",note:"Handleless designs, Silestone countertops. Full design service. \u20AC3,000+.",location:"mobelplast.com; Nobilia/Nolte dealers",
+                  links:[{label:"FurnitureKing \u2014 Fitted Kitchens",url:"https://furniture-bulgaria.net/fitted-kitchens/kitchen-units"},{label:"Videnov \u2014 Premium collections",url:"https://en.videnov.bg/products/kitchen"},{label:"Search \u2018premium kitchen Sofia\u2019 for design studios",url:""}]},
+                online:null
+              },
+              {cat:"Paint, Plaster & Sundries",icon:"\u{1F3A8}",
+                budget:{store:"Praktiker / BauMax",note:"Local brand emulsion, basic primer, Ceresit adhesive. Buy all in one trip.",location:"bul. Tsarigradsko shose 323 / bul. Vladimir Vazov 83",
+                  links:[{label:"Praktiker \u2014 Building Materials",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"},{label:"Praktiker \u2014 Bathroom section (grout etc)",url:"https://praktiker.bg/en/Banya/c/P1303"},{label:"Praktiker.bg \u2014 full store",url:"https://praktiker.bg/en"}]},
+                mid:{store:"Praktiker (premium aisle) / specialist paint",note:"Dulux, Jupol, Weber, Mapei. Washable matt recommended for rental.",location:"Praktiker; also boya.bg",
+                  links:[{label:"Praktiker \u2014 Paint & Finishes",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"},{label:"Boya.bg \u2014 Specialist paints",url:"https://boya.bg"},{label:"Praktiker.bg \u2014 online ordering",url:"https://praktiker.bg/en"}]},
+                premium:{store:"Specialist import / online order",note:"Farrow & Ball, Little Greene \u2014 not widely stocked in Sofia. Beautiful but overkill for rental.",location:"farrow-ball.com; Little Greene EU distributors",
+                  links:[{label:"Farrow & Ball \u2014 Order online",url:"https://www.farrow-ball.com"},{label:"Little Greene \u2014 EU delivery",url:"https://www.littlegreene.com"},{label:"Boya.bg \u2014 Check premium brands",url:"https://boya.bg"}]},
+                online:"boya.bg (specialist) \u00B7 praktiker.bg"
+              },
+              {cat:"Electrical (Switches, Sockets, Lights)",icon:"\u{1F4A1}",
+                budget:{store:"Praktiker / BauMax",note:"Makel, Viko, basic white. ~\u20AC2\u20133/point. LED panels from \u20AC8.",location:"Multiple Sofia locations",
+                  links:[{label:"Vikiwat \u2014 Switches & Sockets",url:"https://vikiwat.com/schneider-electric-automation-control-and-electronic-components-en/p/electrical-switches-and-sockets-1128"},{label:"Comet \u2014 Switches",url:"https://store.comet.bg/en/Catalogue/SW/Switches/"},{label:"Praktiker \u2014 Electrical",url:"https://praktiker.bg/en"}]},
+                mid:{store:"Vikiwat / Comet",note:"Schneider Unica, Legrand Valena Life. Buy mechanisms + frames separately.",location:"vikiwat.com; comet.bg",
+                  links:[{label:"Vikiwat \u2014 Schneider Electric",url:"https://vikiwat.com/schneider-electric-automation-control-and-electronic-components-en/p/electrical-switches-and-sockets-1128"},{label:"Vikiwat \u2014 Legrand Frames",url:"https://vikiwat.com/legrand-electrical-components-and-automation-en.html/c/frames-and-accessories-1129"},{label:"Comet.bg \u2014 Full catalogue",url:"https://store.comet.bg/en/Catalogue/SW/Switches/"}]},
+                premium:{store:"Gira / Jung dealers",note:"Gira E2, Jung LS990. Flush-mount, designer. Order through authorised distributors.",location:"Contact Gira/Jung BG distributors",
+                  links:[{label:"Vikiwat \u2014 Premium range",url:"https://vikiwat.com"},{label:"Comet.bg \u2014 Designer switches",url:"https://store.comet.bg"},{label:"Order direct from Gira/Jung for Sofia delivery",url:""}]},
+                online:"vikiwat.com \u00B7 comet.bg"
+              },
+              {cat:"AC Units",icon:"\u{2744}",
+                budget:{store:"Technopolis / Technomarket",note:"Midea, Haier, Gree basic. \u20AC280\u2013400 installed. Check bundle deals for 2 units.",location:"Multiple Sofia locations",
+                  links:[{label:"Technopolis \u2014 Home Appliances",url:"https://www.technopolis.bg/en"},{label:"Technomarket \u2014 Browse deals",url:"https://www.technomarket.bg"},{label:"TEMPEX \u2014 Midea AC range",url:"https://tempex.bg/en/"}]},
+                mid:{store:"MMC (Daikin) / TEMPEX (Midea)",note:"Daikin Sensira, Gree Fairy. A++ rated. MMC: 3yr warranty, 0% financing. \u20AC450\u2013600 installed.",location:"mmc.bg; tempex.bg; megaelectronics.bg",
+                  links:[{label:"MMC \u2014 Official Daikin Bulgaria",url:"https://mmc.bg/en_home.html"},{label:"TEMPEX \u2014 Midea Systems",url:"https://tempex.bg/en/"},{label:"Midea.bg \u2014 Wall-mounted AC",url:"https://www.midea.bg/en/midea-air-conditioning/midea-wall-mounted-air-conditioners/"}]},
+                premium:{store:"MMC (Daikin) / Mega Electronics",note:"Daikin Perfera/Stylish, Mitsubishi MSZ-LN. A+++, WiFi, whisper-quiet. \u20AC750\u2013950 installed.",location:"mmc.bg; megaelectronics.bg",
+                  links:[{label:"MMC \u2014 Daikin Premium Range",url:"https://mmc.bg/en_home.html"},{label:"Midea.bg \u2014 Premium Models",url:"https://www.midea.bg/en/midea-air-conditioning/"},{label:"Mega Electronics \u2014 AC Service",url:"https://megaelectronics.bg/en/air-conditioning-service/"}]},
+                online:"mmc.bg \u00B7 tempex.bg \u00B7 midea.bg"
+              },
+              {cat:"Appliances (Oven, Fridge, Washing Machine)",icon:"\u{1F3E0}",
+                budget:{store:"Technopolis / Technomarket",note:"Beko, Candy, Indesit. 2yr warranty. Watch for seasonal bundles. \u20AC550\u2013700 for all three.",location:"Multiple Sofia locations",
+                  links:[{label:"Technopolis \u2014 Beko Washing Machines",url:"https://www.technopolis.bg/en/brand/Beko/P11100101"},{label:"Technopolis \u2014 Ovens",url:"https://www.technopolis.bg/en//Home-Appliances/Cookers/Ovens/c/P11110101"},{label:"Technopolis \u2014 Refrigerators",url:"https://www.technopolis.bg/en/Domakinski-elektrouredi/Hladilnici/c/P111003"}]},
+                mid:{store:"Technopolis / Bosch dealer",note:"Bosch Serie 4, Gorenje, LG. A++ energy. \u20AC1,100\u20131,300 for all three. Check 0% instalments.",location:"technopolis.bg; homemax.bg",
+                  links:[{label:"Technopolis \u2014 Bosch",url:"https://www.technopolis.bg/en/brand/bosch"},{label:"Technopolis \u2014 Washing Machines",url:"https://www.technopolis.bg/en//Home-Appliances/Washing-machines/Washing-machines/c/P11100101"},{label:"Technomarket \u2014 Bosch Appliances",url:"https://www.technomarket.bg/bosch-home-appliances"}]},
+                premium:{store:"Bosch/Siemens / specialist dealers",note:"Siemens iQ500, AEG, Miele. Induction, no-frost, steam wash. \u20AC2,000+. Rarely worth it for rental.",location:"BSH dealer; AEG.bg",
+                  links:[{label:"Technopolis \u2014 Premium Brands",url:"https://www.technopolis.bg/en/brand/bosch"},{label:"Technomarket \u2014 Bosch/Siemens",url:"https://www.technomarket.bg/bosch-home-appliances"},{label:"Technopolis \u2014 Dishwashers (bonus)",url:"https://www.technopolis.bg/en/Domakinski-elektrouredi/Sadomiyalni/Sadomiyalni-za-vgrazhdane/c/P11110301"}]},
+                online:"technopolis.bg \u00B7 technomarket.bg \u00B7 homemax.bg"
+              },
+              {cat:"Doors, Hardware & Wardrobes",icon:"\u{1F6AA}",
+                budget:{store:"Praktiker / Videnov",note:"Hollow-core doors \u20AC60\u201380/door. Flat-pack wardrobes.",location:"Multiple Sofia locations",
+                  links:[{label:"Videnov \u2014 Wardrobes",url:"https://en.videnov.bg/products"},{label:"Praktiker \u2014 Building Materials",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"},{label:"FurnitureKing \u2014 Furniture",url:"https://furniture-bulgaria.net"}]},
+                mid:{store:"Porta Doors / local joinery",note:"Solid MDF, satin chrome handles. \u20AC120\u2013180/door. Fitted wardrobes: \u20AC500\u2013800 via local joiner.",location:"portadoors.bg; local joiners",
+                  links:[{label:"FurnitureKing \u2014 Fitted Furniture",url:"https://furniture-bulgaria.net"},{label:"Videnov \u2014 Mid-range furniture",url:"https://en.videnov.bg/products"},{label:"Search \u2018interior doors Sofia\u2019 for specialists",url:""}]},
+                premium:{store:"Premium showrooms / custom joinery",note:"Solid wood, glass-insert. \u20AC250+/door. Custom wardrobes with LED, mirror doors.",location:"Italian import showrooms",
+                  links:[{label:"FurnitureKing \u2014 Premium",url:"https://furniture-bulgaria.net"},{label:"Videnov \u2014 Premium collections",url:"https://en.videnov.bg/products"},{label:"Search \u2018Barausse doors Sofia\u2019 for showrooms",url:""}]},
+                online:null
+              },
+              {cat:"Radiators & Plumbing",icon:"\u{1F527}",
+                budget:{store:"Praktiker / BauMax",note:"Korado Radik steel panels. Tesy/Eldom boilers (BG brands, good value).",location:"Multiple Sofia locations",
+                  links:[{label:"Praktiker \u2014 Bathroom & Plumbing",url:"https://praktiker.bg/en/bathrooms"},{label:"Praktiker \u2014 Building Materials",url:"https://praktiker.bg/en/Stroitelni-materiali/c/P1302"},{label:"Praktiker.bg \u2014 full range",url:"https://praktiker.bg/en"}]},
+                mid:{store:"Thermosta / Ariston dealer",note:"Purmo/Kermi radiators, Danfoss TRVs, Ariston boilers. Ask about package deals.",location:"thermosta.bg; specialist plumbing wholesalers",
+                  links:[{label:"Praktiker \u2014 Heating & Plumbing",url:"https://praktiker.bg/en"},{label:"SIKO \u2014 Faucets & Mixers",url:"https://siko.bg/en/for-the-bathroom/faucets"},{label:"Thermosta.bg \u2014 Specialist heating",url:"https://thermosta.bg"}]},
+                premium:{store:"Specialist heating shops",note:"Zehnder/Vasco designer radiators, Vaillant/Viessmann, smart TRVs. Rarely worth it for rental.",location:"Specialist dealers / import",
+                  links:[{label:"SIKO \u2014 Premium Faucets",url:"https://siko.bg/en/for-the-bathroom/faucets"},{label:"Thermosta.bg \u2014 Premium range",url:"https://thermosta.bg"},{label:"Order Zehnder/Vasco via EU distributors",url:""}]},
+                online:"thermosta.bg \u00B7 praktiker.bg"
+              },
+            ].map((section,si)=>(
+              <div key={si} className="card" style={{padding:18,marginBottom:14}}>
+                <h4 style={{fontSize:14,fontWeight:600,color:"#1a1a2e",marginBottom:12}}>{section.icon} {section.cat}</h4>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10}} className="grid-responsive">
+                  {[
+                    {key:"budget",label:"BUDGET",color:TIER_COLORS.budget,data:section.budget},
+                    {key:"mid",label:"MID-RANGE",color:TIER_COLORS.mid,data:section.mid},
+                    {key:"premium",label:"PREMIUM",color:TIER_COLORS.premium,data:section.premium},
+                  ].map(tier=>(
+                    <div key={tier.key} style={{borderRadius:10,border:`2px solid ${tier.color.border}22`,background:tier.color.bg,padding:12}}>
+                      <div style={{fontSize:9,fontWeight:700,letterSpacing:0.5,color:tier.color.text,textTransform:"uppercase",marginBottom:6}}>{tier.label}</div>
+                      <div style={{fontSize:13,fontWeight:600,color:"#1a1a2e",marginBottom:4}}>{tier.data.store}</div>
+                      <div style={{fontSize:11,color:"#4b5563",lineHeight:1.5,marginBottom:6}}>{tier.data.note}</div>
+                      {tier.data.links&&<div style={{marginBottom:6}}>
+                        {tier.data.links.map((lnk,li)=>lnk.url?
+                          <a key={li} href={lnk.url} target="_blank" rel="noopener" style={{display:"block",fontSize:10,color:tier.color.text,textDecoration:"none",marginBottom:3,lineHeight:1.4}}>
+                            {"\u2192"} {lnk.label}
+                          </a>
+                          :<div key={li} style={{fontSize:10,color:"#9ca3af",marginBottom:3,lineHeight:1.4}}>{"\u2192"} {lnk.label}</div>
+                        )}
+                      </div>}
+                      <div style={{fontSize:10,color:"#6b7280"}}>{"\u{1F4CD}"} {tier.data.location}</div>
+                    </div>
+                  ))}
+                </div>
+                {section.online&&<div style={{fontSize:11,color:"#6b7280",marginTop:8,paddingTop:8,borderTop:"1px solid #f3f4f6"}}>{"\u{1F310}"} <strong>Online:</strong> {section.online}</div>}
+              </div>
+            ))}
+
+            {/* Store directory */}
+            <h3 style={{fontSize:15,fontWeight:600,color:"#1a1a2e",margin:"20px 0 12px 0"}}>Store Directory</h3>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(260px,1fr))",gap:12}} className="grid-responsive">
+              {STORES.map((s,i)=>(
+                <div key={i} className="card store-card" style={{padding:14}}>
+                  <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}>
+                    <span style={{fontSize:14,fontWeight:600,color:"#1a1a2e"}}>{s.name}</span>
+                    <span style={{fontSize:9,padding:"2px 6px",borderRadius:10,fontWeight:600,
+                      background:s.type==="Online"?"#dbeafe":s.type.includes("Premium")?"#fef3c7":s.type==="DIY"?"#f3e8ff":"#dcfce7",
+                      color:s.type==="Online"?"#1d4ed8":s.type.includes("Premium")?"#92400e":s.type==="DIY"?"#7c3aed":"#15803d"}}>{s.type}</span>
+                  </div>
+                  <div style={{fontSize:11,color:"#6b7280",marginBottom:3}}>{"\u{1F4CD}"} {s.locations}</div>
+                  <div style={{fontSize:12,color:"#4b5563"}}>{s.note}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div style={{textAlign:"center",padding:"18px",color:"#9ca3af",fontSize:10}}>
+        Sofia Apartment Tracker {"\u00B7"} Wasim & Family {"\u00B7"} 2026
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<App/>,document.getElementById("root"));
+</script>
+</body>
+</html>
